@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 
 import { Image } from 'expo-image';
@@ -36,7 +36,7 @@ import { getOrCreateDeviceId } from '@/lib/storage';
 
 export default function ChamadaScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ sessionId?: string; dayCode?: string }>();
+  const params = useLocalSearchParams<{ sessionId?: string; refresh?: string }>();
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -60,39 +60,23 @@ export default function ChamadaScreen() {
 
   const inputRefs = useRef<Array<TextInput | null>>([]);
 
-  useEffect(() => {
-    if (params.dayCode) {
-      const cleaned = params.dayCode
-        .toUpperCase()
-        .replace(/[^A-Z0-9]/g, '')
-        .slice(0, 6);
-      if (cleaned.length > 0) {
-        const nextDigits = ['', '', '', '', '', ''];
-        for (let i = 0; i < cleaned.length; i++) {
-          nextDigits[i] = cleaned[i];
-        }
-        setDigits(nextDigits);
-        setFocusedIndex(cleaned.length < 6 ? cleaned.length : null);
-      }
-    }
-  }, [params.dayCode]);
-
   const loadSession = useCallback(async () => {
     try {
       const sessions = await getStudentActiveSessions();
       let target: StudentActiveSessionResponse | null = null;
 
       if (params.sessionId) {
-        target = sessions.find((s) => s.session_id === params.sessionId) ?? null;
+        const requested = sessions.find((s) => s.session_id === params.sessionId) ?? null;
+        if (requested && !requested.already_confirmed) {
+          target = requested;
+        }
       }
       if (!target) {
         target = sessions.find((s) => !s.already_confirmed) ?? sessions[0] ?? null;
       }
 
       setActiveSession(target);
-      if (target?.already_confirmed) {
-        setConfirmed(true);
-      }
+      setConfirmed(Boolean(target?.already_confirmed));
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         router.replace('/login');
@@ -104,25 +88,44 @@ export default function ChamadaScreen() {
     }
   }, [params.sessionId, router]);
 
-  useEffect(() => {
-    loadSession();
-  }, [loadSession]);
+  useFocusEffect(
+    useCallback(() => {
+      void loadSession();
+      const poll = setInterval(() => {
+        void loadSession();
+      }, 15_000);
+      return () => clearInterval(poll);
+    }, [loadSession]),
+  );
 
-  // Atualiza contador a cada 1 segundo
+  useEffect(() => {
+    if (params.refresh) {
+      void loadSession();
+    }
+  }, [params.refresh, loadSession]);
+
+  // Atualiza contador a cada 1 segundo e recarrega se a chamada atual expirar
   useEffect(() => {
     if (!activeSession) return;
 
+    let expiredTriggered = false;
     const updateTimer = () => {
       setTimeRemaining(formatRemaining(activeSession.expires_at));
+      if (!expiredTriggered && new Date(activeSession.expires_at).getTime() <= Date.now()) {
+        expiredTriggered = true;
+        void loadSession();
+      }
     };
 
     updateTimer();
     const interval = setInterval(updateTimer, 1000);
     return () => clearInterval(interval);
-  }, [activeSession]);
+  }, [activeSession, loadSession]);
 
   useEffect(() => {
     setEvidencePhoto(null);
+    setDigits(['', '', '', '', '', '']);
+    setFocusedIndex(0);
   }, [activeSession?.session_id]);
 
   // Cursor piscante
