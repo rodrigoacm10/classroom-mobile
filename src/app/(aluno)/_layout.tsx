@@ -23,10 +23,13 @@ export default function AlunoLayout() {
     const handleNotificationData = (data?: Record<string, unknown>) => {
       if (!data) return;
       if (data.type === 'ATTENDANCE_OPENED') {
-        const dayCode = typeof data.day_code === 'string' ? data.day_code : undefined;
+        const sessionId = typeof data.session_id === 'string' ? data.session_id : undefined;
         router.push({
           pathname: '/(aluno)/(tabs)/chamada',
-          params: dayCode ? { dayCode } : undefined,
+          params: {
+            ...(sessionId ? { sessionId } : {}),
+            refresh: String(Date.now()),
+          },
         });
       }
     };
