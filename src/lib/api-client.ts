@@ -104,7 +104,13 @@ export type ApiOptions = Omit<RequestInit, 'body'> & {
 };
 
 function isFormDataBody(body: unknown): body is FormData {
-  return typeof FormData !== 'undefined' && body instanceof FormData;
+  return (
+    body != null &&
+    typeof body === 'object' &&
+    (body instanceof FormData ||
+      typeof (body as { append?: unknown }).append === 'function' ||
+      '_parts' in (body as Record<string, unknown>))
+  );
 }
 
 export async function api<T>(path: string, options: ApiOptions = {}): Promise<T> {
@@ -164,12 +170,12 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
             : JSON.stringify(body),
     });
   } catch (netErr) {
-    if (__DEV__) {
-      console.warn(`[API Network Error] Falha ao conectar em ${fullUrl}:`, netErr);
-    }
+    console.error(`[API Network Error] Falha ao conectar em ${fullUrl}:`, netErr);
+    const detailMsg =
+      netErr instanceof Error && netErr.message ? netErr.message : String(netErr);
     throw new ApiError(
       0,
-      `Não foi possível conectar ao servidor (${baseUrl}). Verifique se a API está rodando com '--host 0.0.0.0' e na mesma rede.`,
+      `Não foi possível conectar ao servidor (${baseUrl}). Verifique sua conexão com a internet. Detalhes: ${detailMsg}`,
     );
   }
 
