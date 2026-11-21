@@ -110,12 +110,19 @@ export async function uploadStudentEvidencePhoto(
   if (Platform.OS === 'web') {
     const fileResponse = await fetch(photo.uri);
     const blob = await fileResponse.blob();
-    body.append('photo', blob, photo.fileName);
+    body.append('photo', blob, photo.fileName || 'evidencia.jpg');
   } else {
+    let cleanUri = photo.uri;
+    if (Platform.OS === 'android') {
+      if (!cleanUri.startsWith('file://') && !cleanUri.startsWith('content://')) {
+        cleanUri = `file://${cleanUri}`;
+      }
+    }
+
     body.append('photo', {
-      uri: photo.uri,
-      name: photo.fileName,
-      type: photo.mimeType,
+      uri: cleanUri,
+      name: photo.fileName || 'evidencia.jpg',
+      type: photo.mimeType || 'image/jpeg',
     } as unknown as Blob);
   }
 
