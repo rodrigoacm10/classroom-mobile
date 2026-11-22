@@ -11,6 +11,7 @@ export type CapturedEvidence = {
   mimeType: EvidenceMimeType;
   fileName: string;
   fileSize: number | null;
+  base64?: string | null;
 };
 
 export class EvidencePhotoError extends Error {
@@ -57,6 +58,7 @@ export async function captureEvidencePhoto(): Promise<CapturedEvidence | null> {
   const result = await ImagePicker.launchCameraAsync({
     mediaTypes: ['images'],
     quality: 0.6,
+    base64: true,
     exif: false,
     allowsEditing: false,
     preferredAssetRepresentationMode:
@@ -82,5 +84,6 @@ export async function captureEvidencePhoto(): Promise<CapturedEvidence | null> {
     mimeType,
     fileName: `evidencia.${extensionFor(mimeType)}`,
     fileSize: asset.fileSize ?? null,
+    base64: asset.base64 ?? null,
   };
 }

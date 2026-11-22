@@ -50,6 +50,7 @@ export default function ChamadaScreen() {
     uri: string;
     mimeType: string;
     fileName: string;
+    base64?: string | null;
     uploadedUrl: string | null;
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -172,6 +173,7 @@ export default function ChamadaScreen() {
         uri: captured.uri,
         mimeType: captured.mimeType,
         fileName: captured.fileName,
+        base64: captured.base64 ?? null,
         uploadedUrl: null,
       });
     } catch (err) {

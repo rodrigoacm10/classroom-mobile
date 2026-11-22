@@ -90,11 +90,81 @@ export type EvidencePhotoFile = {
   uri: string;
   fileName: string;
   mimeType: string;
+  base64?: string | null;
 };
 
 export type EvidencePhotoUploadResponse = {
   url: string;
 };
+
+function normalizeLocalUri(uri: string): string {
+  if (Platform.OS === 'android' && !uri.startsWith('file://') && !uri.startsWith('content://')) {
+    return `file://${uri}`;
+  }
+  return uri;
+}
+
+function base64ToUint8Array(base64: string): Uint8Array {
+  const clean = base64.replace(/^data:[^;]+;base64,/, '').replace(/[^A-Za-z0-9+/=]/g, '');
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const lookup = new Uint8Array(256);
+  for (let i = 0; i < chars.length; i++) {
+    lookup[chars.charCodeAt(i)] = i;
+  }
+
+  let bufferLength = Math.floor((clean.length * 3) / 4);
+  if (clean.endsWith('==')) {
+    bufferLength -= 2;
+  } else if (clean.endsWith('=')) {
+    bufferLength -= 1;
+  }
+
+  const bytes = new Uint8Array(bufferLength);
+  let p = 0;
+  for (let i = 0; i < clean.length; i += 4) {
+    const encoded1 = lookup[clean.charCodeAt(i)];
+    const encoded2 = lookup[clean.charCodeAt(i + 1)];
+    const encoded3 = lookup[clean.charCodeAt(i + 2)];
+    const encoded4 = lookup[clean.charCodeAt(i + 3)];
+
+    bytes[p++] = (encoded1 << 2) | (encoded2 >> 4);
+    if (p < bufferLength) {
+      bytes[p++] = ((encoded2 & 15) << 4) | (encoded3 >> 2);
+    }
+    if (p < bufferLength) {
+      bytes[p++] = ((encoded3 & 3) << 6) | (encoded4 & 63);
+    }
+  }
+  return bytes;
+}
+
+async function readNativePhotoBytes(photo: EvidencePhotoFile): Promise<Uint8Array> {
+  const cleanUri = normalizeLocalUri(photo.uri);
+
+  try {
+    const fileResponse = await fetch(cleanUri);
+    if (fileResponse.ok) {
+      const responseWithBytes = fileResponse as unknown as {
+        bytes?: () => Promise<Uint8Array>;
+      };
+      const bytes =
+        typeof responseWithBytes.bytes === 'function'
+          ? await responseWithBytes.bytes()
+          : new Uint8Array(await fileResponse.arrayBuffer());
+      if (bytes.byteLength > 0) {
+        return bytes;
+      }
+    }
+  } catch {
+    // Fallback para base64 quando o URI local não puder ser lido via fetch
+  }
+
+  if (photo.base64) {
+    return base64ToUint8Array(photo.base64);
+  }
+
+  throw new Error('Não foi possível ler os bytes da foto de evidência selecionada.');
+}
 
 /**
  * POST multipart /subject-classes/{id}/attendance-sessions/{session_id}/evidence-photo
@@ -106,23 +176,22 @@ export async function uploadStudentEvidencePhoto(
   photo: EvidencePhotoFile,
 ): Promise<EvidencePhotoUploadResponse> {
   const body = new FormData();
+  const fileName = photo.fileName || 'evidencia.jpg';
+  const mimeType = photo.mimeType || 'image/jpeg';
 
   if (Platform.OS === 'web') {
     const fileResponse = await fetch(photo.uri);
     const blob = await fileResponse.blob();
-    body.append('photo', blob, photo.fileName || 'evidencia.jpg');
+    body.append('photo', blob, fileName);
   } else {
-    let cleanUri = photo.uri;
-    if (Platform.OS === 'android') {
-      if (!cleanUri.startsWith('file://') && !cleanUri.startsWith('content://')) {
-        cleanUri = `file://${cleanUri}`;
-      }
-    }
+    const cleanUri = normalizeLocalUri(photo.uri);
+    const fileBytes = await readNativePhotoBytes(photo);
 
     body.append('photo', {
       uri: cleanUri,
-      name: photo.fileName || 'evidencia.jpg',
-      type: photo.mimeType || 'image/jpeg',
+      name: fileName,
+      type: mimeType,
+      bytes: async () => fileBytes,
     } as unknown as Blob);
   }
 
